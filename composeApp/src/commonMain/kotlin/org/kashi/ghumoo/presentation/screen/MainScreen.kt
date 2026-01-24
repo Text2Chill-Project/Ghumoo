@@ -85,6 +85,7 @@ fun MainScreen(
                         containerColor = MaterialTheme.colorScheme.errorContainer
                     )
                 ) {
+                    println("HHHHHHH ERROR: ${uiState.errorMessage}")
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically

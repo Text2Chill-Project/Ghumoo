@@ -165,3 +165,15 @@ data class TouristPlaceResponse(
     val longitude: Double,
     val distance_km: Double
 )
+
+@Serializable
+data class GoogleGeocodingResponse(
+    val results: List<GoogleGeocodingResult>,
+    val status: String
+)
+
+@Serializable
+data class GoogleGeocodingResult(
+    val formatted_address: String,
+    val geometry: PlaceGeometry
+)

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.painterResource
 import org.kashi.ghumoo.data.model.Location
 import org.kashi.ghumoo.data.model.LocationSuggestion
+import org.kashi.ghumoo.presentation.component.LocationPermissionHandler
 import ghumoo.composeapp.generated.resources.Res
 import ghumoo.composeapp.generated.resources.ghumoo_logo
 
@@ -42,6 +43,7 @@ fun LocationSearchScreen(
     isSearchingLocations: Boolean = false,
     onSearchLocation: (String) -> Unit = {},
     onSelectSuggestion: (LocationSuggestion) -> Unit = {},
+    onCurrentLocationClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var locationText by remember { mutableStateOf("") }
@@ -177,6 +179,29 @@ fun LocationSearchScreen(
                                             .rotate(rotation),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
+                                } else {
+                                    var showPermissionHandler by remember { mutableStateOf(false) }
+                                    
+                                    IconButton(
+                                        onClick = { showPermissionHandler = true }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MyLocation,
+                                            contentDescription = "Use current location",
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    
+                                    if (showPermissionHandler) {
+                                        LocationPermissionHandler { granted ->
+                                            showPermissionHandler = false
+                                            if (granted) {
+                                                locationText = "Current Location"
+                                                onCurrentLocationClick()
+                                            }
+                                        }
+                                    }
                                 }
                             },
                             shape = RoundedCornerShape(16.dp),

@@ -47,6 +47,10 @@ fun AppNavigation(
                 onSelectSuggestion = { suggestion -> 
                     viewModel.selectLocation(suggestion)
                     navController.navigate(Screen.Loading.route)
+                },
+                onCurrentLocationClick = {
+                    viewModel.getCurrentLocation()
+                    navController.navigate(Screen.Loading.route)
                 }
             )
         }

@@ -36,6 +36,7 @@ class TouristPlacesViewModel(
             )
             
             try {
+                println("HHHHHH LOCATION: $location")
                 val places = repository.getTouristPlaces(location)
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -78,6 +79,34 @@ class TouristPlacesViewModel(
         val location = Location(suggestion.latitude, suggestion.longitude, suggestion.name, suggestion.address)
         searchTouristPlaces(location)
         _uiState.value = _uiState.value.copy(locationSuggestions = emptyList())
+    }
+
+    fun getCurrentLocation() {
+        viewModelScope.launch {
+            try {
+                val location = org.kashi.ghumoo.service.getCurrentLocation()
+                if (location != null) {
+                    // Get place details from coordinates using reverse geocoding
+                    val placeDetails = repository.getPlaceFromCoordinates(location.latitude, location.longitude)
+                    println("HHHHHHHH PLCAES $placeDetails")
+                    val suggestion = LocationSuggestion(
+                        name = placeDetails?.name ?: "Current Location",
+                        address = placeDetails?.address ?: "Your current location",
+                        latitude = location.latitude,
+                        longitude = location.longitude
+                    )
+                    selectLocation(suggestion)
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        errorMessage = "Unable to get current location"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = "Failed to get location: ${e.message}"
+                )
+            }
+        }
     }
 
     fun clearError() {

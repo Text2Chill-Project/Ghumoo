@@ -51,6 +51,29 @@ class TouristPlacesRepository {
         }
     }
 
+    suspend fun getPlaceFromCoordinates(latitude: Double, longitude: Double): LocationSuggestion? {
+        return try {
+            val response: GoogleGeocodingResponse = client.get("https://maps.googleapis.com/maps/api/geocode/json") {
+                parameter("latlng", "$latitude,$longitude")
+                parameter("key", "AIzaSyBqrvEAgU_QFQD4PoYFJtFM6Ywl_-1dPzs")
+            }.body()
+            
+            val result = response.results.firstOrNull()
+            if (result != null) {
+                LocationSuggestion(
+                    name = result.formatted_address.split(",").firstOrNull()?.trim() ?: "Current Location",
+                    address = result.formatted_address,
+                    latitude = latitude,
+                    longitude = longitude
+                )
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     suspend fun getTouristPlaces(location: Location, radiusKm: Double = 10.0): List<TouristPlace> {
         return try {
             val request = TouristPlacesRequest(
