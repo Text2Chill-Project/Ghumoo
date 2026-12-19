@@ -53,6 +53,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.koin.core)
             implementation(libs.koin.compose)
+            implementation(libs.koin.compose.viewmodel)
             implementation("androidx.navigation:navigation-compose:2.8.0")
             implementation(libs.androidx.navigation.compose)
         }

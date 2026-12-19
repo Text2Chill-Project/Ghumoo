@@ -5,3 +5,6 @@ interface Platform {
 }
 
 expect fun getPlatform(): Platform
+expect fun getCurrentTimestamp(): Long
+expect fun getFormattedDate(): String
+expect fun generateUuid(): String

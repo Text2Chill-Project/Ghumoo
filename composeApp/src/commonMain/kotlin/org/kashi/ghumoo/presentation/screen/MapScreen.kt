@@ -10,5 +10,6 @@ expect fun MapScreen(
     touristPlaces: List<TouristPlace>,
     selectedLocation: Location?,
     onPlaceClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSaveList: ((title: String) -> Unit)? = null
 )
