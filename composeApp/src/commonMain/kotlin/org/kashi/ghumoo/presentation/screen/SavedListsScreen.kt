@@ -18,7 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.kashi.ghumoo.data.model.SavedLocationList
 import org.kashi.ghumoo.data.model.TouristPlace
-import org.kashi.ghumoo.presentation.component.NumberBadge
+import org.kashi.ghumoo.data.model.mapsUrl
+import org.kashi.ghumoo.presentation.component.CategoryIcon
 import org.kashi.ghumoo.presentation.component.RenameListDialog
 import org.kashi.ghumoo.presentation.component.StatusMessage
 import org.kashi.ghumoo.presentation.component.formatDistance
@@ -291,11 +292,10 @@ fun SavedListItemCard(
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
                     } else {
-                        list.places.forEachIndexed { index, place ->
+                        list.places.forEach { place ->
                             SavedPlaceRow(
                                 place = place,
-                                index = index,
-                                onOpen = { onPlaceClick(place.googleUrl) },
+                                onOpen = { onPlaceClick(place.mapsUrl()) },
                                 onRemove = { onRemovePlace(place) }
                             )
                         }
@@ -310,7 +310,6 @@ fun SavedListItemCard(
 @Composable
 private fun SavedPlaceRow(
     place: TouristPlace,
-    index: Int,
     onOpen: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -325,7 +324,7 @@ private fun SavedPlaceRow(
                 .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NumberBadge(index + 1)
+            CategoryIcon(place.placeCategory, size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(
                 modifier = Modifier
@@ -340,7 +339,11 @@ private fun SavedPlaceRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 val distance = formatDistance(place.distanceFromMain)
-                val subtitle = listOf(distance, place.description.ifEmpty { place.location.address })
+                val subtitle = listOf(
+                    if (place.isHiddenGem) "Hidden gem" else "",
+                    distance,
+                    place.description.ifEmpty { place.location.address }
+                )
                     .filter { it.isNotBlank() }
                     .joinToString(" • ")
                 if (subtitle.isNotEmpty()) {

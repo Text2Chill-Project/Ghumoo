@@ -11,18 +11,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import org.kashi.ghumoo.presentation.component.StatusMessage
 import org.kashi.ghumoo.presentation.viewmodel.PlacesStatus
 
@@ -74,9 +81,10 @@ fun DiscoverScreen(
                 )
 
                 is PlacesStatus.Loading -> LoadingContent(
-                    title = "Discovering places",
-                    message = "Finding the best spots around ${state.locationName.ifBlank { "you" }}. This can take up to 20 seconds.",
-                    onCancel = onCancel
+                    title = "Exploring ${state.locationName.ifBlank { "around you" }}",
+                    message = "This usually takes 15–25 seconds.",
+                    onCancel = onCancel,
+                    showSteps = true
                 )
 
                 // Success is handled by navigation; these only show for a moment during the transition.
@@ -126,7 +134,12 @@ private fun ActionButtons(
 }
 
 @Composable
-private fun LoadingContent(title: String, message: String, onCancel: () -> Unit) {
+private fun LoadingContent(
+    title: String,
+    message: String,
+    onCancel: () -> Unit,
+    showSteps: Boolean = false
+) {
     val transition = rememberInfiniteTransition(label = "discover")
     val pulse by transition.animateFloat(
         initialValue = 0.85f,
@@ -170,7 +183,91 @@ private fun LoadingContent(title: String, message: String, onCancel: () -> Unit)
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        if (showSteps) {
+            Spacer(Modifier.height(24.dp))
+            DiscoverySteps()
+        }
         Spacer(Modifier.height(24.dp))
         TextButton(onClick = onCancel) { Text("Cancel") }
+    }
+}
+
+/** What the backend works through, paced to its usual timing, so a long wait feels like progress. */
+private val discoverySteps = listOf(
+    0 to "Picking the must-see sights",
+    5 to "Digging up hidden gems locals love",
+    11 to "Checking each place on Google Maps",
+    18 to "Sorting them by distance"
+)
+private const val SLOW_AFTER_S = 30
+
+@Composable
+private fun DiscoverySteps() {
+    var elapsed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            elapsed++
+        }
+    }
+    val current = discoverySteps.indexOfLast { (startsAt, _) -> elapsed >= startsAt }
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            discoverySteps.forEachIndexed { index, (_, label) ->
+                StepRow(label = label, state = when {
+                    index < current -> StepState.Done
+                    index == current -> StepState.Active
+                    else -> StepState.Pending
+                })
+            }
+            if (elapsed >= SLOW_AFTER_S) {
+                Text(
+                    text = "Taking a little longer than usual. Hang on…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private enum class StepState { Done, Active, Pending }
+
+@Composable
+private fun StepRow(label: String, state: StepState) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            when (state) {
+                StepState.Done -> Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = "Done",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                StepState.Active -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                StepState.Pending -> Icon(
+                    Icons.Default.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (state == StepState.Active) FontWeight.SemiBold else null,
+            color = if (state == StepState.Pending) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurface
+        )
     }
 }

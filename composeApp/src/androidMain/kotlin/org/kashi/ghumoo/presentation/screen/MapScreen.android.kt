@@ -1,22 +1,20 @@
 package org.kashi.ghumoo.presentation.screen
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,18 +27,21 @@ import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.compose.*
 import org.kashi.ghumoo.data.model.Location
 import org.kashi.ghumoo.data.model.TouristPlace
-import org.kashi.ghumoo.presentation.component.NoPlacesMessage
-import org.kashi.ghumoo.presentation.component.ResultsHeader
-import org.kashi.ghumoo.presentation.component.SaveListDialog
-import org.kashi.ghumoo.presentation.component.TouristPlaceRow
-import org.kashi.ghumoo.presentation.component.formatDistance
-import java.net.URLEncoder
+import org.kashi.ghumoo.data.model.directionsUrl
+import org.kashi.ghumoo.data.model.mapsUrl
+import org.kashi.ghumoo.presentation.component.*
+
+private const val MUST_SEE_HUE = BitmapDescriptorFactory.HUE_AZURE
+private const val HIDDEN_GEM_HUE = BitmapDescriptorFactory.HUE_VIOLET
+private val MustSeeColor = Color(0xFF1E88E5)
+private val HiddenGemColor = Color(0xFF8E24AA)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 actual fun MapScreen(
     touristPlaces: List<TouristPlace>,
     selectedLocation: Location?,
+    attribution: String?,
     onPlaceClick: (String) -> Unit,
     modifier: Modifier,
     onSaveList: ((title: String) -> Unit)?
@@ -50,11 +51,22 @@ actual fun MapScreen(
     var showPlaceDetails by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
 
+    // One filter for both the map and the list; a new set of results starts from "All".
+    val filterOptions = remember(touristPlaces) { placeFilterOptions(touristPlaces) }
+    var filterKey by rememberSaveable(touristPlaces) { mutableStateOf(FILTER_ALL) }
+    val activeKey = filterKey.takeIf { key -> filterOptions.any { it.key == key } } ?: FILTER_ALL
+    val visiblePlaces = remember(touristPlaces, activeKey) { touristPlaces.filteredBy(activeKey) }
+
+    // Don't leave a details card open for a place the filter just hid.
+    LaunchedEffect(visiblePlaces) {
+        if (selectedPlace != null && selectedPlace !in visiblePlaces) showPlaceDetails = false
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         selectedLocation?.let { location ->
             ResultsHeader(
                 location = location,
-                placesCount = touristPlaces.size,
+                places = touristPlaces,
                 onSave = onSaveList?.let { { showSaveDialog = true } }
             )
         }
@@ -79,33 +91,40 @@ actual fun MapScreen(
             ) { Text("List", maxLines = 1) }
         }
 
+        PlaceFilterRow(
+            options = filterOptions,
+            selectedKey = activeKey,
+            onSelect = { filterKey = it },
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+
         when {
             touristPlaces.isEmpty() -> NoPlacesMessage(Modifier.weight(1f))
 
-            showList -> LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(touristPlaces, key = { _, place -> place.id }) { index, place ->
-                    TouristPlaceRow(
-                        place = place,
-                        index = index,
-                        onClick = { onPlaceClick(mapsSearchUrl(place)) }
-                    )
-                }
-            }
+            visiblePlaces.isEmpty() -> NoFilterMatchMessage(onShowAll = { filterKey = FILTER_ALL }, modifier = Modifier.weight(1f))
+
+            showList -> PlacesList(
+                places = visiblePlaces,
+                attribution = attribution,
+                onOpen = { onPlaceClick(it.mapsUrl()) },
+                onDirections = { onPlaceClick(it.directionsUrl()) },
+                modifier = Modifier.weight(1f)
+            )
 
             selectedLocation != null -> Box(modifier = Modifier.weight(1f)) {
                 PlacesMap(
                     location = selectedLocation,
-                    touristPlaces = touristPlaces,
+                    touristPlaces = visiblePlaces,
                     onMarkerClick = {
                         selectedPlace = it
                         showPlaceDetails = true
                     },
                     onMapClick = { showPlaceDetails = false }
                 )
+
+                if (visiblePlaces.any { it.isHiddenGem } && visiblePlaces.any { !it.isHiddenGem }) {
+                    MapLegend(Modifier.align(Alignment.TopStart).padding(12.dp))
+                }
 
                 // selectedPlace is kept after closing so the card still has content while sliding out.
                 androidx.compose.animation.AnimatedVisibility(
@@ -117,7 +136,8 @@ actual fun MapScreen(
                     selectedPlace?.let { place ->
                         PlaceDetailsCard(
                             place = place,
-                            onDirections = { onPlaceClick(mapsSearchUrl(place)) },
+                            onOpen = { onPlaceClick(place.mapsUrl()) },
+                            onDirections = { onPlaceClick(place.directionsUrl()) },
                             onClose = { showPlaceDetails = false }
                         )
                     }
@@ -153,7 +173,7 @@ private fun PlacesMap(
     }
     var mapLoaded by remember { mutableStateOf(false) }
 
-    // Zoom so every result is visible instead of a fixed zoom level.
+    // Zoom so every visible result is on screen; re-fits when the filter changes.
     LaunchedEffect(mapLoaded, touristPlaces) {
         if (!mapLoaded || touristPlaces.isEmpty()) return@LaunchedEffect
         val bounds = LatLngBounds.builder().include(origin).apply {
@@ -176,6 +196,9 @@ private fun PlacesMap(
                 BitmapDescriptorFactory.fromBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, 120, 120, true))
             }.getOrElse { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED) }
         }
+        val mustSeeIcon = remember { BitmapDescriptorFactory.defaultMarker(MUST_SEE_HUE) }
+        val hiddenGemIcon = remember { BitmapDescriptorFactory.defaultMarker(HIDDEN_GEM_HUE) }
+
         Marker(
             state = rememberMarkerState(key = "origin", position = origin),
             title = location.name,
@@ -195,7 +218,7 @@ private fun PlacesMap(
                         position = LatLng(place.location.latitude, place.location.longitude)
                     ),
                     title = place.name,
-                    icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE),
+                    icon = if (place.isHiddenGem) hiddenGemIcon else mustSeeIcon,
                     onClick = {
                         onMarkerClick(place)
                         false // let the map also centre on the marker
@@ -205,9 +228,39 @@ private fun PlacesMap(
     }
 }
 
+/** Explains the two marker colours. */
+@Composable
+private fun MapLegend(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        shadowElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            LegendDot(MustSeeColor)
+            Text("Must-see", style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.width(6.dp))
+            LegendDot(HiddenGemColor)
+            Text("Hidden gem", style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color) {
+    Box(Modifier.size(10.dp).background(color, CircleShape))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlaceDetailsCard(
     place: TouristPlace,
+    onOpen: () -> Unit,
     onDirections: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -215,11 +268,14 @@ private fun PlaceDetailsCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(12.dp),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 6.dp)
     ) {
-        Column(modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
+                CategoryIcon(place.placeCategory, modifier = Modifier.padding(top = 8.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -232,46 +288,33 @@ private fun PlaceDetailsCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val distance = formatDistance(place.distanceFromMain)
-                    if (distance.isNotEmpty()) {
-                        Text(
-                            text = "$distance away",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                    if (place.description.isNotBlank()) {
-                        Text(
-                            text = place.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        PlaceMetaText(place)
+                        if (place.isHiddenGem) HiddenGemBadge()
                     }
                 }
                 IconButton(onClick = onClose) {
                     Icon(Icons.Default.Close, contentDescription = "Close")
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onDirections,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 12.dp)
-            ) {
-                Icon(Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Open in Google Maps", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(modifier = Modifier.padding(end = 12.dp)) {
+                if (place.whyVisit.isNotBlank()) {
+                    Text(
+                        text = place.whyVisit,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+                PlaceAddress(place, Modifier.padding(top = 8.dp))
+                PlaceActions(onDirections = onDirections, onOpen = onOpen, modifier = Modifier.padding(top = 12.dp))
             }
         }
     }
-}
-
-private fun mapsSearchUrl(place: TouristPlace): String {
-    val query = listOf(place.name, place.description).filter { it.isNotBlank() }.joinToString(", ")
-    return "https://www.google.com/maps/search/?api=1&query=${URLEncoder.encode(query, "UTF-8")}"
 }

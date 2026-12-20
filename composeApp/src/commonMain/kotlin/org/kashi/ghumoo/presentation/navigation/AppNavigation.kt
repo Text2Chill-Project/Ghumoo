@@ -86,6 +86,7 @@ fun AppNavigation(
             MapScreen(
                 touristPlaces = uiState.touristPlaces,
                 selectedLocation = uiState.selectedLocation,
+                attribution = uiState.attribution,
                 onPlaceClick = onPlaceClick,
                 onSaveList = { title ->
                     savedPlacesViewModel.saveList(

@@ -16,6 +16,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.kashi.ghumoo.data.model.*
 
+/** Places for one search, plus the data attribution the results must be shown with. */
+data class TouristPlacesResult(
+    val places: List<TouristPlace>,
+    val attribution: String?
+)
+
 class TouristPlacesRepository {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -106,7 +112,7 @@ class TouristPlacesRepository {
      * Fetches tourist places from the Text2Chill backend.
      * @throws UserFacingException with a readable title/message for every failure.
      */
-    suspend fun getTouristPlaces(location: Location): List<TouristPlace> {
+    suspend fun getTouristPlaces(location: Location): TouristPlacesResult {
         val request = TouristPlacesRequest(
             name = location.name,
             address = location.address.ifEmpty { location.name },
@@ -127,18 +133,24 @@ class TouristPlacesRepository {
             throw UserFacingException(title = "Something went wrong", message = body.message)
         }
 
-        return body.tourist_places.map { place ->
+        val places = body.tourist_places.map { place ->
             TouristPlace(
-                id = "${place.latitude}_${place.longitude}",
+                // Place IDs are unique per result; places without one fall back to name + coordinates.
+                id = place.place_id ?: "${place.name}_${place.latitude}_${place.longitude}",
                 name = place.name,
                 location = Location(place.latitude, place.longitude, place.name, place.address),
                 description = place.address,
-                category = "attraction",
-                rating = 0.0,
-                googleUrl = "https://www.google.com/maps/search/?api=1&query=${place.latitude},${place.longitude}",
-                distanceFromMain = place.distance_km
+                category = place.category,
+                googleUrl = place.maps_url.ifBlank { MapsLinks.search(place.name, place.address, place.place_id) },
+                distanceFromMain = place.distance_km,
+                whyVisit = place.why_visit.trim(),
+                isHiddenGem = place.is_hidden_gem,
+                placeId = place.place_id,
+                verified = place.verified
             )
-        }
+        }.distinctBy { it.id } // list keys must be unique, or the list crashes
+
+        return TouristPlacesResult(places = places, attribution = body.attribution?.takeIf { it.isNotBlank() })
     }
 
     /**

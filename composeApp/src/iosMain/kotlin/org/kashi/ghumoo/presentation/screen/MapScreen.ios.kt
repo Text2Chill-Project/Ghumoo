@@ -1,55 +1,59 @@
 package org.kashi.ghumoo.presentation.screen
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.kashi.ghumoo.data.model.Location
 import org.kashi.ghumoo.data.model.TouristPlace
-import org.kashi.ghumoo.presentation.component.NoPlacesMessage
-import org.kashi.ghumoo.presentation.component.ResultsHeader
-import org.kashi.ghumoo.presentation.component.SaveListDialog
-import org.kashi.ghumoo.presentation.component.TouristPlaceRow
+import org.kashi.ghumoo.data.model.directionsUrl
+import org.kashi.ghumoo.data.model.mapsUrl
+import org.kashi.ghumoo.presentation.component.*
 
+/** iOS shows results as a list (no in-app map yet); links open Google Maps (app or web). */
 @Composable
 actual fun MapScreen(
     touristPlaces: List<TouristPlace>,
     selectedLocation: Location?,
+    attribution: String?,
     onPlaceClick: (String) -> Unit,
     modifier: Modifier,
     onSaveList: ((title: String) -> Unit)?
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
 
+    val filterOptions = remember(touristPlaces) { placeFilterOptions(touristPlaces) }
+    var filterKey by rememberSaveable(touristPlaces) { mutableStateOf(FILTER_ALL) }
+    val activeKey = filterKey.takeIf { key -> filterOptions.any { it.key == key } } ?: FILTER_ALL
+    val visiblePlaces = remember(touristPlaces, activeKey) { touristPlaces.filteredBy(activeKey) }
+
     Column(modifier = modifier.fillMaxSize()) {
         selectedLocation?.let { location ->
             ResultsHeader(
                 location = location,
-                placesCount = touristPlaces.size,
+                places = touristPlaces,
                 onSave = onSaveList?.let { { showSaveDialog = true } }
             )
         }
 
-        if (touristPlaces.isEmpty()) {
-            NoPlacesMessage(Modifier.weight(1f))
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(touristPlaces, key = { _, place -> place.id }) { index, place ->
-                    TouristPlaceRow(
-                        place = place,
-                        index = index,
-                        onClick = {
-                            onPlaceClick("http://maps.apple.com/?q=${place.location.latitude},${place.location.longitude}")
-                        }
-                    )
-                }
-            }
+        PlaceFilterRow(
+            options = filterOptions,
+            selectedKey = activeKey,
+            onSelect = { filterKey = it },
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+        )
+
+        when {
+            touristPlaces.isEmpty() -> NoPlacesMessage(Modifier.weight(1f))
+            visiblePlaces.isEmpty() -> NoFilterMatchMessage(onShowAll = { filterKey = FILTER_ALL }, modifier = Modifier.weight(1f))
+            else -> PlacesList(
+                places = visiblePlaces,
+                attribution = attribution,
+                onOpen = { onPlaceClick(it.mapsUrl()) },
+                onDirections = { onPlaceClick(it.directionsUrl()) },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 

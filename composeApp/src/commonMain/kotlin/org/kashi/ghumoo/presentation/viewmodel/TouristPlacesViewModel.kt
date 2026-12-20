@@ -34,6 +34,8 @@ sealed interface PlacesStatus {
 data class TouristPlacesUiState(
     val placesStatus: PlacesStatus = PlacesStatus.Idle,
     val touristPlaces: List<TouristPlace> = emptyList(),
+    /** Data source the results must be shown with (e.g. "Google Maps"); null when none is needed. */
+    val attribution: String? = null,
     val selectedLocation: Location? = null,
     // Location autocomplete
     val locationSuggestions: List<LocationSuggestion> = emptyList(),
@@ -123,6 +125,8 @@ class TouristPlacesViewModel(
                     address = savedList.searchLocationName
                 ),
                 touristPlaces = savedList.places,
+                // Saved places matched on Google Maps still carry Maps data, so keep crediting it.
+                attribution = if (savedList.places.any { p -> p.verified || p.placeId != null }) GOOGLE_MAPS else null,
                 placesStatus = PlacesStatus.Idle
             )
         }
@@ -132,10 +136,12 @@ class TouristPlacesViewModel(
         _uiState.update {
             it.copy(placesStatus = PlacesStatus.Loading(location.name), selectedLocation = location)
         }
-        val places = repository.getTouristPlaces(location)
+        val result = repository.getTouristPlaces(location)
+        val places = result.places
         _uiState.update {
             it.copy(
                 touristPlaces = places,
+                attribution = result.attribution,
                 placesStatus = if (places.isEmpty()) PlacesStatus.Empty(location.name) else PlacesStatus.Success
             )
         }
@@ -215,5 +221,6 @@ class TouristPlacesViewModel(
     companion object {
         const val MIN_QUERY_LENGTH = 3
         private const val LOCATION_TIMEOUT_MS = 20_000L
+        private const val GOOGLE_MAPS = "Google Maps"
     }
 }
